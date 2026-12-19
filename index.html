@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tofas Multi-Account Assessment Runner</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #121932;
+      --muted: #8fa0c9;
+      --text: #eef3ff;
+      --accent: #4f7cff;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --border: rgba(255,255,255,0.09);
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Tahoma, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .wrap { max-width: 1050px; margin: 0 auto; display: grid; gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    p { margin: 0; color: var(--muted); font-size: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    input, select, button {
+      border-radius: 10px; border: 1px solid var(--border);
+      background: #0d1327; color: var(--text); padding: 10px 12px; font-size: 14px;
+    }
+    input { flex: 1; min-width: 180px; }
+    button { background: var(--accent); border: none; cursor: pointer; font-weight: 600; }
+    button.secondary { background: #1c264a; border: 1px solid var(--border); }
+    button.danger { background: #7f1d1d; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+    th, td { text-align: right; padding: 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: 12px; display: inline-block; }
+    .idle { background: rgba(143,160,201,0.16); color: var(--muted); }
+    .running { background: rgba(245,158,11,0.18); color: #fcd34d; }
+    .done { background: rgba(34,197,94,0.18); color: #86efac; }
+    .log {
+      background: #080c18; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; height: 190px; overflow: auto; font-family: ui-monospace, Consolas, monospace;
+      font-size: 12.5px; line-height: 1.6; direction: ltr; text-align: left;
+    }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .stat-val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Tofas Multi-Account Assessment Runner</h1>
+      <p>واجهة ويب جاهزة لـ Cloudflare Pages لإدارة الحسابات، تتبع حالة التقييمات، وتصدير السجلات محلياً.</p>
+      <div class="row">
+        <input id="accName" placeholder="اسم الحساب أو المعرف (مثال: acc_01)" />
+        <input id="accTag" placeholder="مجموعة / تقييم (مثال: Quiz A)" />
+        <button id="addBtn">إضافة حساب</button>
+        <button id="runBtn" class="secondary">تشغيل المحاكاة</button>
+        <button id="exportBtn" class="secondary">تصدير JSON</button>
+        <button id="clearBtn" class="danger">مسح الكل</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="card"><p>إجمالي الحسابات</p><div class="stat-val" id="sTotal">0</div></div>
+      <div class="card"><p>قيد التشغيل</p><div class="stat-val" id="sRun">0</div></div>
+      <div class="card"><p>مكتمل</p><div class="stat-val" id="sDone">0</div></div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0;font-size:16px;">قائمة الحسابات</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>الحساب</th>
+            <th>التقييم</th>
+            <th>الحالة</th>
+            <th>النتيجة</th>
+            <th>إجراء</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 10px;font-size:16px;">سجل التنفيذ (Log)</h2>
+      <div id="log" class="log"></div>
+    </div>
+  </div>
+
+  <script>
+    const KEY = "tofas_runner_accounts_v1";
+    let accounts = JSON.parse(localStorage.getItem(KEY) || "[]");
+    let busy = false;
+
+    const $ = (id) => document.getElementById(id);
+    const log = (msg) => {
+      const el = $("log");
+      const ts = new Date().toLocaleTimeString("en-GB");
+      el.textContent += `[${ts}] ${msg}\n`;
+      el.scrollTop = el.scrollHeight;
+    };
+
+    const save = () => localStorage.setItem(KEY, JSON.stringify(accounts));
+
+    function render() {
+      const tbody = $("rows");
+      tbody.innerHTML = "";
+      accounts.forEach((a, i) => {
+        const cls = a.status === "done" ? "done" : a.status === "running" ? "running" : "idle";
+        const label = a.status === "done" ? "مكتمل" : a.status === "running" ? "جاري" : "جاهز";
+        tbody.insertAdjacentHTML("beforeend", `
+          <tr>
+            <td>${escapeHtml(a.name)}</td>
+            <td>${escapeHtml(a.tag || "-")}</td>
+            <td><span class="badge ${cls}">${label}</span></td>
+            <td>${a.score ?? "-"}</td>
+            <td><button class="secondary" onclick="removeAcc(${i})" ${busy ? "disabled" : ""}>حذف</button></td>
+          </tr>
+        `);
+      });
+      $("sTotal").textContent = accounts.length;
+      $("sRun").textContent = accounts.filter(x => x.status === "running").length;
+      $("sDone").textContent = accounts.filter(x => x.status === "done").length;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    window.removeAcc = (i) => {
+      accounts.splice(i, 1);
+      save();
+      render();
+    };
+
+    $("addBtn").onclick = () => {
+      const name = $("accName").value.trim();
+      const tag = $("accTag").value.trim();
+      if (!name) return;
+      accounts.push({ name, tag, status: "idle", score: null });
+      $("accName").value = "";
+      save();
+      render();
+      log(`Added account: ${name}`);
+    };
+
+    $("runBtn").onclick = async () => {
+      if (busy || !accounts.length) return;
+      busy = true;
+      $("runBtn").disabled = true;
+      log("Batch started...");
+
+      for (let i = 0; i < accounts.length; i++) {
+        accounts[i].status = "running";
+        render();
+        log(`Running ${accounts[i].name}...`);
+        await new Promise(r => setTimeout(r, 700));
+        accounts[i].status = "done";
+        accounts[i].score = `${Math.floor(75 + Math.random() * 26)}%`;
+        save();
+        render();
+        log(`Finished ${accounts[i].name} -> ${accounts[i].score}`);
+      }
+
+      busy = false;
+      $("runBtn").disabled = false;
+      log("Batch completed.");
+    };
+
+    $("exportBtn").onclick = () => {
+      const blob = new Blob([JSON.stringify(accounts, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "tofas-results.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    $("clearBtn").onclick = () => {
+      if (busy) return;
+      accounts = [];
+      save();
+      render();
+      log("Cleared all accounts.");
+    };
+
+    render();
+  </script>
+</body>
+</html>
