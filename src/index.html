@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tofas</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
+    .card { max-width: 600px; margin: auto; background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 20px; }
+    h2 { margin: 0 0 14px; }
+    textarea { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: #fff; margin-bottom: 12px; }
+    button { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #2563eb; color: #fff; font-weight: 700; cursor: pointer; }
+    pre { background: #0f172a; border: 1px solid #334155; padding: 12px; border-radius: 10px; white-space: pre-wrap; margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>أداة Tofas</h2>
+    <textarea id="input" rows="5" placeholder="مثال: user:pass أو JSON"></textarea>
+    <button id="run">تشغيل Tofas</button>
+    <pre id="out">جاهز</pre>
+  </div>
+
+  <script>
+    const WORKER_URL = "https://YOUR-WORKER.workers.dev";
+
+    document.getElementById("run").addEventListener("click", async () => {
+      const out = document.getElementById("out");
+      const input = document.getElementById("input").value;
+      out.textContent = "جاري التشغيل...";
+
+      try {
+        const res = await fetch(`${WORKER_URL}/api/tofas`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ input }),
+        });
+        const data = await res.json();
+        out.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        out.textContent = "خطأ: " + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
